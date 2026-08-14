@@ -1,0 +1,28 @@
+# ---------------------------------------------------------------------------
+# GitHub Trending Tracker — 容器化部署（1Panel / WSL2 本地測試）
+#
+# 用法：
+#   1.（建議）cp .env.example .env 並填入 GITHUB_TOKEN
+#      未提供 token 也能跑：自動降級為僅 OSSInsight 資料（無總星數等即時欄位）
+#   2. docker compose up -d --build
+#   3. 開啟 http://localhost:8080
+# ---------------------------------------------------------------------------
+services:
+  trending-tracker:
+    build: .
+    image: github-trending-tracker:latest
+    container_name: github-trending-tracker
+    ports:
+      - "${HOST_PORT:-8080}:80"
+    environment:
+      # GitHub Token（公開資料查詢，PAT 無需任何 scope）
+      GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
+      # 追蹤期間：past_24_hours / past_week / past_month / past_3_months（逗號分隔）
+      TRENDING_PERIODS: "${TRENDING_PERIODS:-past_24_hours,past_week}"
+      # 語言過濾（All 或如 Python / JavaScript）
+      TRENDING_LANGUAGE: "${TRENDING_LANGUAGE:-All}"
+      # 每個期間保留的專案數（1–100）
+      TOP_N: "${TOP_N:-50}"
+      # 常駐容器的背景更新頻率（小時）；0 = 僅啟動時抓一次
+      REFRESH_INTERVAL_HOURS: "${REFRESH_INTERVAL_HOURS:-24}"
+    restart: unless-stopped

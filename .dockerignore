@@ -1,0 +1,13 @@
+# 縮小 build context、避免把敏感或無關檔案帶進映像
+.git
+.github
+.gitignore
+.gitattributes
+.env
+.env.example
+.dockerignore
+__pycache__
+*.py[cod]
+README.md
+trending_data.json
+_site

@@ -1,0 +1,7 @@
+# 在 Windows 上開發也要確保這些檔案以 LF 進版控 / 進容器，
+# 否則 entrypoint.sh 的 shebang 會因 CRLF 而在容器內執行失敗。
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.conf text eol=lf

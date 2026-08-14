@@ -1,0 +1,3 @@
+# GitHub Trending Tracker — Python 依賴
+# 刻意保持極簡：資料抓取只需要 requests（標準函式庫處理其餘工作）
+requests>=2.31,<3

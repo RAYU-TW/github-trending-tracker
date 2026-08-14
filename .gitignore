@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 環境變數（含 GITHUB_TOKEN，絕不提交）
+.env
+
+# 產生的資料檔（由 fetcher / CI 產生，不入版控）
+trending_data.json
+_site/

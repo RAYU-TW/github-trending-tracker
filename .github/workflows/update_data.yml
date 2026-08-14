@@ -1,0 +1,82 @@
+# ---------------------------------------------------------------------------
+# GitHub Trending Tracker — Serverless 自動化（零成本託管）
+#
+# 每天定時執行 fetcher.py 抓取最新趨勢資料，
+# 並將 index.html + trending_data.json 以官方 Pages Artifact 流程發布，
+# 不需要 commit 回 repo、不會弄髒版本歷史。
+#
+# 一次性設定（重要）：
+#   Repo → Settings → Pages → Build and deployment → Source 選「GitHub Actions」
+#
+# 不需要建立任何 Secret：Actions 內建的 GITHUB_TOKEN 即可呼叫 GraphQL API。
+# 注意：公開 repo 若 60 天無任何活動，GitHub 會自動停用排程 workflow，
+#       屆時到 Actions 頁面按一下 Enable 即可恢復。
+# ---------------------------------------------------------------------------
+name: Update Trending Data
+
+on:
+  schedule:
+    # 每天 22:00 UTC ＝ 台北時間（UTC+8）早上 06:00
+    - cron: "0 22 * * *"
+  workflow_dispatch: {}   # 允許手動觸發（Actions 頁面的 Run workflow 按鈕）
+  push:
+    branches: [main]      # 首次 push 即完成初始部署
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 同一時間只允許一個 Pages 部署，避免互相覆蓋
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Fetch trending data
+        env:
+          # Actions 內建 token：GraphQL 額度 1,000 點/小時，本任務僅消耗個位數
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TRENDING_PERIODS: past_24_hours,past_week
+          TRENDING_LANGUAGE: All
+          TOP_N: "50"
+          OUTPUT_FILE: _site/trending_data.json
+        run: python fetcher.py
+
+      - name: Assemble static site
+        run: cp index.html _site/index.html
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
