@@ -9,4 +9,17 @@ venv/
 
 # 產生的資料檔（由 fetcher / CI 產生，不入版控）
 trending_data.json
+feed.xml
 _site/
+api/
+
+# 注意：history/ 刻意「不」加入忽略清單。
+# 每日快照是本專案自己累積的時間序列資產，必須進版控才不會每次 CI 都從零開始。
+
+# 一鍵部署腳本（含 Token 操作，屬於本機工具）
+deploy.ps1
+
+# 桌面一鍵捷徑工具（本機專用，不入版控）
+icon.ico
+create-shortcut.ps1
+SETUP.bat

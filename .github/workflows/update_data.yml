@@ -1,14 +1,19 @@
 # ---------------------------------------------------------------------------
 # GitHub Trending Tracker — Serverless 自動化（零成本託管）
 #
-# 每天定時執行 fetcher.py 抓取最新趨勢資料，
-# 並將 index.html + trending_data.json 以官方 Pages Artifact 流程發布，
-# 不需要 commit 回 repo、不會弄髒版本歷史。
+# 每天定時執行：
+#   1. fetcher.py 抓取最新趨勢資料、計算暴紅倍率，並累積歷史快照
+#      （同時產生 api/v1/ 靜態 API 端點，供其他模組取用，見 API.md）
+#   2. 把 history/ 的新快照 commit 回 repo（時間序列是本專案自己的資產）
+#   3. 以官方 Pages Artifact 流程發布靜態網站（含 API 端點、文件與客戶端）
+#   4. notify.py 推播今日新進榜（未設定 webhook 時改寫 Job Summary）
 #
 # 一次性設定（重要）：
 #   Repo → Settings → Pages → Build and deployment → Source 選「GitHub Actions」
 #
 # 不需要建立任何 Secret：Actions 內建的 GITHUB_TOKEN 即可呼叫 GraphQL API。
+# 若要推播，才需要到 Settings → Secrets 新增 DISCORD_WEBHOOK 或 TELEGRAM_*。
+#
 # 注意：公開 repo 若 60 天無任何活動，GitHub 會自動停用排程 workflow，
 #       屆時到 Actions 頁面按一下 Enable 即可恢復。
 # ---------------------------------------------------------------------------
@@ -21,16 +26,23 @@ on:
   workflow_dispatch: {}   # 允許手動觸發（Actions 頁面的 Run workflow 按鈕）
   push:
     branches: [main]      # 首次 push 即完成初始部署
+    paths-ignore:
+      - 'history/**'      # 防止「commit 歷史 → 觸發 workflow → 再 commit」的無限迴圈
+      - '**.md'
 
 permissions:
-  contents: read
+  contents: write   # 需要寫入才能把 history/ 快照 commit 回 repo
   pages: write
   id-token: write
+  issues: write     # 執行失敗時自動開 Issue 通知
 
 # 同一時間只允許一個 Pages 部署，避免互相覆蓋
 concurrency:
   group: pages
   cancel-in-progress: false
+
+env:
+  SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
 
 jobs:
   build:
@@ -57,10 +69,34 @@ jobs:
           TRENDING_LANGUAGE: All
           TOP_N: "50"
           OUTPUT_FILE: _site/trending_data.json
+          HISTORY_DIR: history          # 快照寫進 repo 工作目錄，稍後 commit 回去
+          HISTORY_WINDOW: "14"
+          FRESH_REPO_DAYS: "14"
         run: python fetcher.py
 
       - name: Assemble static site
-        run: cp index.html _site/index.html
+        run: |
+          cp index.html sw.js manifest.webmanifest icon-192.png icon-512.png icon-maskable-512.png _site/
+          # 對外 API：文件與現成客戶端一併發布（fetcher 已把 api/v1/ 寫進 _site/api/）
+          cp API.md README.md _site/
+          mkdir -p _site/clients
+          cp clients/github_club.py clients/github-club.js _site/clients/
+          echo "--- _site 內容 ---"
+          ls -laR _site
+
+      # 把今天的快照存回 repo。[skip ci] 與 paths-ignore 雙重保險，確保不會觸發自己。
+      - name: Commit history snapshot
+        run: |
+          if [ -z "$(git status --porcelain history)" ]; then
+            echo "歷史快照無變更，略過 commit。"
+            exit 0
+          fi
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add history
+          git commit -m "chore: 趨勢歷史快照 $(date -u +%Y-%m-%d) [skip ci]"
+          # 併發或落後時重試一次，避免偶發的 non-fast-forward
+          git push || (git pull --rebase --autostash && git push)
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -69,6 +105,37 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+
+      - name: Notify new entries
+        env:
+          DATA_FILE: _site/trending_data.json
+          NOTIFY_PERIOD: past_24_hours
+          NOTIFY_MIN_SURGE: "3"      # 暴紅倍率門檻
+          NOTIFY_MIN_STARS: "80"     # 或本期新增星數門檻（滿足其一即推播）
+          NOTIFY_MAX_ITEMS: "10"
+          NOTIFY_SKIP_HYPE: "1"      # 排除疑似推爆的清單型專案
+          NOTIFY_CREATE_ISSUE: "0"   # 想要每日 Issue 摘要就改成 1
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python notify.py
+
+      # 排程默默失敗是這類專案最常見的死法：資料悄悄過期，網站看起來卻很正常。
+      - name: Open issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue create \
+            --title "⚠️ 趨勢資料更新失敗（$(date -u +%Y-%m-%d)）" \
+            --body "排程執行失敗，網站上的資料將停留在上一次成功的版本。
+
+          執行紀錄：$RUN_URL
+
+          常見原因：OSSInsight API 暫時無回應、GraphQL 額度用盡、Pages 設定被改動。" \
+            --label "ci-failure" || echo "建立 Issue 失敗（可能是標籤不存在），略過。"
 
   deploy:
     needs: build

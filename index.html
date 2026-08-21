@@ -4,7 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>GitHub 趨勢探測器 — Trending Tracker</title>
-<meta name="description" content="以 OSSInsight 趨勢名單 × GitHub GraphQL 快取資料驅動的 GitHub 趨勢專案探測器">
+<meta name="description" content="以 OSSInsight 趨勢名單 × GitHub GraphQL 資料快取驅動的 GitHub 趨勢探測器，用暴紅倍率找出老專案突然爆紅的訊號">
+<meta name="theme-color" content="#0d1117">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="alternate" type="application/rss+xml" title="GitHub 趨勢探測器" href="feed.xml">
 <style>
   /* ---------- 主題變數（深色為預設，跟隨系統切換淺色） ---------- */
   :root {
@@ -19,6 +24,8 @@
     --accent-soft: rgba(56, 139, 253, .15);
     --star: #e3b341;
     --up: #3fb950;
+    --surge: #ff7b72;
+    --surge-soft: rgba(248, 81, 73, .14);
     --danger: #f85149;
     --radius: 12px;
     --shadow: 0 8px 24px rgba(1, 4, 9, .5);
@@ -28,7 +35,8 @@
       --bg: #f6f8fa; --bg-deep: #eaeef2; --card: #ffffff; --card-hover: #f6f8fa;
       --border: #d0d7de; --text: #1f2328; --muted: #59636e;
       --accent: #0969da; --accent-soft: rgba(9, 105, 218, .08);
-      --star: #9a6700; --up: #1a7f37; --danger: #d1242f;
+      --star: #9a6700; --up: #1a7f37; --surge: #cf222e; --surge-soft: rgba(207, 34, 46, .09);
+      --danger: #d1242f;
       --shadow: 0 6px 18px rgba(140, 149, 159, .18);
     }
   }
@@ -46,10 +54,10 @@
   .hero {
     background: radial-gradient(1200px 400px at 20% -10%, var(--accent-soft), transparent 60%), var(--bg-deep);
     border-bottom: 1px solid var(--border);
-    padding: 34px 24px 26px;
+    padding: 30px 24px 24px;
   }
-  .hero-inner { max-width: 1180px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; }
-  .hero h1 { margin: 0; font-size: 26px; letter-spacing: .5px; display: flex; align-items: center; gap: 10px; }
+  .hero-inner { max-width: 1240px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; }
+  .hero h1 { margin: 0; font-size: 25px; letter-spacing: .5px; display: flex; align-items: center; gap: 10px; }
   .hero h1 svg { flex: none; }
   .hero p { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
   .freshness {
@@ -58,6 +66,8 @@
     background: var(--card); white-space: nowrap;
   }
   .freshness .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--up); margin-right: 6px; }
+  .freshness.stale { border-color: var(--danger); color: var(--danger); }
+  .freshness.stale .dot { background: var(--danger); }
 
   /* ---------- 工具列 ---------- */
   .toolbar {
@@ -65,9 +75,9 @@
     background: color-mix(in srgb, var(--bg) 84%, transparent);
     backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
     border-bottom: 1px solid var(--border);
-    padding: 12px 24px;
+    padding: 11px 24px;
   }
-  .toolbar-inner { max-width: 1180px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .toolbar-inner { max-width: 1240px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
   .tabs { display: flex; gap: 4px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 4px; }
   .tab {
     border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13.5px;
@@ -75,7 +85,7 @@
   }
   .tab:hover { color: var(--text); }
   .tab.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-  .search-wrap { flex: 1 1 220px; min-width: 180px; position: relative; }
+  .search-wrap { flex: 1 1 200px; min-width: 170px; position: relative; }
   .search-wrap svg { position: absolute; left: 10px; top: 50%; translate: 0 -50%; opacity: .55; pointer-events: none; }
   input[type="search"], select {
     width: 100%; background: var(--card); color: var(--text);
@@ -84,27 +94,36 @@
   }
   input[type="search"] { padding-left: 34px; }
   input[type="search"]:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-  select { width: auto; cursor: pointer; }
+  select { width: auto; cursor: pointer; max-width: 200px; }
+  .toggle {
+    display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 8px 12px; font-size: 13.5px; color: var(--muted); white-space: nowrap;
+  }
+  .toggle:hover { color: var(--text); }
+  .toggle input { accent-color: var(--accent); margin: 0; cursor: pointer; }
+  .toggle.on { color: var(--accent); border-color: var(--accent); }
 
   /* ---------- 主要內容 ---------- */
-  main { max-width: 1180px; margin: 0 auto; padding: 18px 24px 40px; }
-  .stats { color: var(--muted); font-size: 13px; margin: 4px 2px 14px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  main { max-width: 1240px; margin: 0 auto; padding: 16px 24px 40px; }
+  .stats { color: var(--muted); font-size: 13px; margin: 4px 2px 12px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
   .stats strong { color: var(--text); font-weight: 600; }
   .banner {
     border: 1px solid var(--danger); border-radius: var(--radius);
     background: color-mix(in srgb, var(--danger) 10%, var(--card));
-    padding: 14px 16px; margin: 10px 0 18px; font-size: 14px;
+    padding: 13px 16px; margin: 10px 0 16px; font-size: 14px;
   }
   .banner code { background: var(--bg-deep); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
 
   /* ---------- 卡片 ---------- */
   .card {
-    display: flex; flex-direction: column; gap: 8px;
+    display: flex; flex-direction: column; gap: 8px; position: relative;
     background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
     padding: 14px 16px; transition: border-color .15s ease, transform .15s ease, box-shadow .15s ease;
   }
   .card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: var(--shadow); }
+  .card.surging { border-left: 3px solid var(--surge); }
   .card-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
   .rank {
     flex: none; font-size: 11.5px; font-weight: 700; color: var(--muted);
@@ -115,39 +134,59 @@
   .avatar { flex: none; width: 22px; height: 22px; border-radius: 6px; background: var(--bg-deep); }
   .name { font-weight: 600; font-size: 15px; min-width: 0; overflow-wrap: anywhere; }
   .name .owner { color: var(--muted); font-weight: 400; }
+  .surge-tag {
+    margin-left: auto; flex: none; font-size: 12px; font-weight: 700;
+    color: var(--surge); background: var(--surge-soft);
+    border: 1px solid color-mix(in srgb, var(--surge) 45%, transparent);
+    border-radius: 999px; padding: 2px 9px; white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
   .desc {
     margin: 0; color: var(--muted); font-size: 13.5px; flex: 1 1 auto;
     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
   }
-  .card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 12.5px; color: var(--muted); }
+  .card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 13px; font-size: 12.5px; color: var(--muted); }
   .metric { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .metric .lang-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
   .metric.star { color: var(--star); }
   .metric.up { color: var(--up); font-weight: 600; }
+  .badges { display: flex; flex-wrap: wrap; gap: 5px; }
   .badge {
     font-size: 11px; border: 1px solid var(--border); border-radius: 999px;
-    padding: 1px 8px; color: var(--muted); white-space: nowrap;
+    padding: 1px 8px; color: var(--muted); white-space: nowrap; background: var(--bg-deep);
   }
+  .badge.new  { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+  .badge.hot  { color: var(--up);     border-color: color-mix(in srgb, var(--up) 50%, var(--border)); }
   .badge.warn { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 55%, var(--border)); }
+  .badge.topic { cursor: pointer; }
+  .badge.topic:hover { color: var(--accent); border-color: var(--accent); }
+  .card-bottom { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+  .spark { flex: none; display: block; }
   .pushed { font-size: 11.5px; color: var(--muted); opacity: .85; }
 
   .empty { text-align: center; color: var(--muted); padding: 60px 0 40px; font-size: 14.5px; }
   .empty .big { font-size: 34px; margin-bottom: 8px; }
+  .empty button {
+    margin-top: 12px; font: inherit; font-size: 13.5px; cursor: pointer;
+    background: var(--card); color: var(--accent);
+    border: 1px solid var(--border); border-radius: 8px; padding: 7px 14px;
+  }
 
   footer {
     border-top: 1px solid var(--border); color: var(--muted);
-    font-size: 12.5px; padding: 18px 24px 30px; text-align: center;
+    font-size: 12.5px; padding: 18px 24px 30px; text-align: center; line-height: 1.9;
   }
 
-  .skeleton { height: 120px; border-radius: var(--radius); border: 1px solid var(--border);
+  .skeleton { height: 132px; border-radius: var(--radius); border: 1px solid var(--border);
     background: linear-gradient(100deg, var(--card) 40%, var(--card-hover) 50%, var(--card) 60%);
     background-size: 200% 100%; animation: shine 1.2s infinite; }
   @keyframes shine { to { background-position: -200% 0; } }
 
   @media (max-width: 640px) {
-    .hero { padding: 24px 16px 18px; }
+    .hero { padding: 22px 16px 16px; }
     .toolbar, main { padding-left: 16px; padding-right: 16px; }
     .freshness { margin-left: 0; }
+    select { max-width: 46vw; }
   }
 </style>
 </head>
@@ -162,7 +201,7 @@
         </svg>
         GitHub 趨勢探測器
       </h1>
-      <p>OSSInsight 趨勢名單 × GitHub GraphQL 資料快取 — 老專案突然暴紅也逃不過</p>
+      <p>用「暴紅倍率」找出相對自身基準異常加速的專案 — 老專案突然爆紅也逃不過</p>
     </div>
     <div class="freshness" id="freshness" hidden><span class="dot"></span><span id="freshness-text"></span></div>
   </div>
@@ -175,15 +214,20 @@
       <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
         <path d="M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 0 1-1.06 1.06ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7Z"/>
       </svg>
-      <input id="search" type="search" placeholder="搜尋名稱、描述、語言…（按 / 聚焦）" aria-label="搜尋專案">
+      <input id="search" type="search" placeholder="搜尋名稱、描述、主題…（按 / 聚焦）" aria-label="搜尋專案">
     </div>
     <select id="language" aria-label="依語言過濾"></select>
+    <select id="topic" aria-label="依主題過濾"></select>
     <select id="sort" aria-label="排序方式"></select>
+    <label class="toggle" id="hypeToggle" title="隱藏星數暴增但幾乎沒有 push / PR 的專案">
+      <input type="checkbox" id="hideHype"> 過濾推爆
+    </label>
   </div>
 </div>
 
 <main>
   <div class="stats" id="stats" hidden></div>
+  <div class="banner" id="staleBanner" role="alert" hidden></div>
   <div class="banner" id="error" role="alert" hidden></div>
   <div class="grid" id="grid" aria-live="polite">
     <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
@@ -191,14 +235,17 @@
   </div>
   <div class="empty" id="empty" hidden>
     <div class="big">🔍</div>
-    找不到符合條件的專案，試著調整搜尋或過濾條件。
+    找不到符合條件的專案
+    <div><button type="button" id="resetFilters">清除所有篩選條件</button></div>
   </div>
 </main>
 
 <footer>
   資料來源：<a href="https://ossinsight.io" target="_blank" rel="noopener noreferrer">OSSInsight</a>（趨勢名單）＋
   <a href="https://docs.github.com/graphql" target="_blank" rel="noopener noreferrer">GitHub GraphQL API</a>（專案詳情）
-  ・ 靜態快取架構，頁面本身不消耗任何 API 配額
+  ・<a href="feed.xml">RSS 訂閱</a>
+  <br>
+  <span id="methodology"></span>
 </footer>
 
 <noscript><div class="banner" style="margin:16px 24px">此頁面需要啟用 JavaScript 才能載入趨勢資料。</div></noscript>
@@ -208,14 +255,20 @@
   'use strict';
 
   const $ = (sel) => document.querySelector(sel);
-  const state = { data: null, period: null, query: '', language: '__all__', sort: 'score' };
+  const ALL = '__all__';
+  const state = {
+    data: null, period: null, query: '',
+    language: ALL, topic: ALL, sort: 'surge', hideHype: false,
+  };
 
   /* ---------- 排序定義 ---------- */
   const SORTS = {
+    surge:        { label: '排序：暴紅倍率',   get: (r) => r.surge },
     score:        { label: '排序：綜合熱度',   get: (r) => r.score },
     stars_gained: { label: '排序：期間新增 ★', get: (r) => r.stars_gained },
     stars_total:  { label: '排序：總星數',     get: (r) => r.stars_total },
-    forks:        { label: '排序：Fork 數',    get: (r) => r.forks_total ?? r.forks_gained },
+    accel:        { label: '排序：加速度',     get: (r) => r.accel },
+    activity:     { label: '排序：程式活動量', get: (r) => r.code_activity },
   };
 
   /* ---------- 常見語言色票（GraphQL 未補強時的 fallback） ---------- */
@@ -228,6 +281,7 @@
     'Vue': '#41b883', 'Zig': '#ec915c', 'Lua': '#000080', 'Elixir': '#6e4a7e',
     'Haskell': '#5e5086', 'Scala': '#c22d40', 'R': '#198CE7', 'Objective-C': '#438eff',
     'MDX': '#fcb32c', 'Markdown': '#083fa1', 'Nix': '#7e7eff', 'Solidity': '#AA6746',
+    'Clojure': '#db5855',
   };
 
   /* ---------- 小工具（所有插入 DOM 的動態字串一律先經過 esc） ---------- */
@@ -253,7 +307,7 @@
   const relTime = (iso) => {
     const t = Date.parse(iso || '');
     if (Number.isNaN(t)) return null;
-    const diff = (t - Date.now()) / 1000; // 過去為負值
+    const diff = (t - Date.now()) / 1000;
     const rtf = new Intl.RelativeTimeFormat('zh-TW', { numeric: 'auto' });
     const units = [['year', 31536000], ['month', 2592000], ['week', 604800],
                    ['day', 86400], ['hour', 3600], ['minute', 60], ['second', 1]];
@@ -268,24 +322,87 @@
     return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), ms); };
   };
 
+  /* ---------- 網址狀態同步（可分享、可書籤、上一頁可用） ---------- */
+  const URL_KEYS = { period: 'p', query: 'q', language: 'lang', topic: 'topic', sort: 'sort' };
+
+  function readUrl() {
+    const sp = new URLSearchParams(location.search);
+    const periods = Object.keys(state.data?.periods || {});
+    const p = sp.get(URL_KEYS.period);
+    state.period = periods.includes(p) ? p : periods[0];
+    state.query = sp.get(URL_KEYS.query) || '';
+    state.language = sp.get(URL_KEYS.language) || ALL;
+    state.topic = sp.get(URL_KEYS.topic) || ALL;
+    state.sort = SORTS[sp.get(URL_KEYS.sort)] ? sp.get(URL_KEYS.sort) : 'surge';
+    state.hideHype = sp.get('nohype') === '1';
+  }
+
+  function syncUrl(push) {
+    const sp = new URLSearchParams();
+    const periods = Object.keys(state.data?.periods || {});
+    if (state.period && state.period !== periods[0]) sp.set(URL_KEYS.period, state.period);
+    if (state.query) sp.set(URL_KEYS.query, state.query);
+    if (state.language !== ALL) sp.set(URL_KEYS.language, state.language);
+    if (state.topic !== ALL) sp.set(URL_KEYS.topic, state.topic);
+    if (state.sort !== 'surge') sp.set(URL_KEYS.sort, state.sort);
+    if (state.hideHype) sp.set('nohype', '1');
+    const qs = sp.toString();
+    const url = location.pathname + (qs ? '?' + qs : '');
+    if (push) history.pushState(null, '', url);
+    else history.replaceState(null, '', url);
+  }
+
   /* ---------- 資料處理 ---------- */
   const currentRepos = () => state.data?.periods?.[state.period]?.repos ?? [];
 
   function applyFilters(repos) {
     const q = state.query.trim().toLowerCase();
     const filtered = repos.filter((r) => {
-      if (state.language !== '__all__' && (r.language || '未標示') !== state.language) return false;
-      if (q && !`${r.full_name} ${r.description || ''} ${r.language || ''}`.toLowerCase().includes(q)) return false;
+      if (state.hideHype && r.is_hype) return false;
+      if (state.language !== ALL && (r.language || '未標示') !== state.language) return false;
+      if (state.topic !== ALL && !(r.topics || []).includes(state.topic)) return false;
+      if (q) {
+        const hay = `${r.full_name} ${r.description || ''} ${r.language || ''} ${(r.topics || []).join(' ')}`;
+        if (!hay.toLowerCase().includes(q)) return false;
+      }
       return true;
     });
-    const getter = SORTS[state.sort]?.get ?? SORTS.score.get;
+    const getter = SORTS[state.sort]?.get ?? SORTS.surge.get;
     return filtered.sort((a, b) => {
       const av = getter(a), bv = getter(b);
       if (av == null && bv == null) return a.rank - b.rank;
-      if (av == null) return 1;   // 缺值一律排最後
+      if (av == null) return 1;   // 缺值（如新專案沒有倍率）一律排最後
       if (bv == null) return -1;
       return bv !== av ? bv - av : a.rank - b.rank;
     });
+  }
+
+  /* ---------- Sparkline：近 N 日新增星數走勢 ---------- */
+  function sparkline(values) {
+    const pts = (values || []).map((v) => (typeof v === 'number' ? v : null));
+    if (pts.filter((v) => v != null).length < 2) return '';
+    const W = 78, H = 20, PAD = 2;
+    const max = Math.max(...pts.filter((v) => v != null), 1);
+    const stepX = pts.length > 1 ? (W - PAD * 2) / (pts.length - 1) : 0;
+    const xy = (v, i) => [PAD + i * stepX, H - PAD - (v / max) * (H - PAD * 2)];
+
+    // 缺席的日子會切斷線段，避免用 0 假裝「當天有上榜但沒漲星」
+    const segments = [];
+    let cur = [];
+    pts.forEach((v, i) => {
+      if (v == null) { if (cur.length > 1) segments.push(cur); cur = []; return; }
+      cur.push(xy(v, i).map((n) => n.toFixed(1)).join(','));
+    });
+    if (cur.length > 1) segments.push(cur);
+
+    const lastIdx = pts.reduce((acc, v, i) => (v != null ? i : acc), -1);
+    const [lx, ly] = lastIdx >= 0 ? xy(pts[lastIdx], lastIdx) : [0, 0];
+    const lines = segments.map((s) =>
+      `<polyline points="${s.join(' ')}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>`
+    ).join('');
+    return `<svg class="spark" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="color:var(--up)" aria-hidden="true">
+      ${lines}<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="2" fill="currentColor"/>
+    </svg>`;
   }
 
   /* ---------- 渲染 ---------- */
@@ -293,37 +410,51 @@
     const [owner, ...rest] = String(r.full_name || '').split('/');
     const repoName = rest.join('/');
     const color = esc(langColor(r));
+
     const metrics = [];
     if (r.language) {
       metrics.push(`<span class="metric" title="主要語言"><i class="lang-dot" style="background:${color}"></i>${esc(r.language)}</span>`);
     }
-    if (r.stars_total != null) {
-      metrics.push(`<span class="metric star" title="目前總星數">★ ${fmtNum(r.stars_total)}</span>`);
-    }
-    if (r.stars_gained != null) {
-      metrics.push(`<span class="metric up" title="期間內新增星數">▲ ${fmtNum(r.stars_gained)}</span>`);
-    }
+    if (r.stars_total != null) metrics.push(`<span class="metric star" title="目前總星數">★ ${fmtNum(r.stars_total)}</span>`);
+    if (r.stars_gained != null) metrics.push(`<span class="metric up" title="期間內新增星數">▲ ${fmtNum(r.stars_gained)}</span>`);
     const forks = r.forks_total ?? r.forks_gained;
-    if (forks != null) {
-      metrics.push(`<span class="metric" title="Fork 數">⑂ ${fmtNum(forks)}</span>`);
+    if (forks != null) metrics.push(`<span class="metric" title="Fork 數">⑂ ${fmtNum(forks)}</span>`);
+    if (r.pushes != null) metrics.push(`<span class="metric" title="期間內推送次數">⇡ ${fmtNum(r.pushes)}</span>`);
+    if (r.pull_requests != null) metrics.push(`<span class="metric" title="期間內 PR 數">⇄ ${fmtNum(r.pull_requests)}</span>`);
+
+    const badges = [];
+    if (r.is_new === true) badges.push('<span class="badge new">新進榜</span>');
+    if (r.streak >= 3) badges.push(`<span class="badge hot" title="連續上榜天數">連續 ${r.streak} 天</span>`);
+    if (r.accel != null && r.accel >= 1.5) badges.push(`<span class="badge hot" title="相對前幾日平均的加速倍數">加速 ${r.accel}x</span>`);
+    if (r.is_hype) badges.push('<span class="badge warn" title="星數暴增但幾乎沒有 push / PR，可能是清單型或行銷推廣專案">疑似推爆</span>');
+    else if (r.is_active) badges.push('<span class="badge hot" title="期間內有大量推送與 PR">開發熱區</span>');
+    if (r.is_fresh_repo) badges.push('<span class="badge" title="專案太新，沒有足夠歷史可算暴紅倍率">新專案</span>');
+    if (r.license) badges.push(`<span class="badge">${esc(r.license)}</span>`);
+    if (r.archived) badges.push('<span class="badge warn">已封存</span>');
+    for (const t of (r.topics || []).slice(0, 3)) {
+      badges.push(`<span class="badge topic" data-topic="${esc(t)}" title="點擊以此主題過濾">#${esc(t)}</span>`);
     }
-    if (r.license) metrics.push(`<span class="badge">${esc(r.license)}</span>`);
-    if (r.archived) metrics.push(`<span class="badge warn">已封存</span>`);
 
     const pushed = r.pushed_at ? relTime(r.pushed_at) : null;
+    const spark = sparkline(r.spark);
+    const surgeTag = r.surge
+      ? `<span class="surge-tag" title="暴紅倍率：本期新增星數相對該專案歷史平均速度的倍數（已加平滑常數，抑制小專案假倍率）">${r.surge}x</span>`
+      : '';
 
     return `
-    <article class="card">
+    <article class="card${r.surge >= 5 ? ' surging' : ''}">
       <div class="card-head">
         <span class="rank${r.rank <= 3 ? ' top' : ''}">#${Number(r.rank) || '?'}</span>
         ${r.avatar_url ? `<img class="avatar" src="${esc(r.avatar_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
         <a class="name" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">
           <span class="owner">${esc(owner)} /</span> ${esc(repoName)}
         </a>
+        ${surgeTag}
       </div>
       <p class="desc">${r.description ? esc(r.description) : '<em>（無描述）</em>'}</p>
       <div class="card-foot">${metrics.join('')}</div>
-      ${pushed ? `<div class="pushed">最近推送：${esc(pushed)}</div>` : ''}
+      ${badges.length ? `<div class="badges">${badges.join('')}</div>` : ''}
+      ${(spark || pushed) ? `<div class="card-bottom">${spark || '<span></span>'}${pushed ? `<span class="pushed">最近推送：${esc(pushed)}</span>` : ''}</div>` : ''}
     </article>`;
   }
 
@@ -333,37 +464,48 @@
     $('#grid').innerHTML = shown.map(cardHTML).join('');
     $('#empty').hidden = shown.length > 0;
 
-    const langCount = new Set(repos.map((r) => r.language || '未標示')).size;
-    const enrichedNote = state.data.enriched
-      ? ''
-      : '<span title="fetcher 未設定 GITHUB_TOKEN，總星數等即時欄位未補強">⚠ 降級模式（僅 OSSInsight 資料）</span>';
-    $('#stats').innerHTML =
-      `<span>本期收錄 <strong>${repos.length}</strong> 個專案，顯示 <strong>${shown.length}</strong> 個</span>` +
-      `<span>涵蓋 <strong>${langCount}</strong> 種語言</span>` + enrichedNote;
+    const surging = repos.filter((r) => (r.surge || 0) >= 5).length;
+    const hyped = repos.filter((r) => r.is_hype).length;
+    const parts = [
+      `<span>本期收錄 <strong>${repos.length}</strong> 個，顯示 <strong>${shown.length}</strong> 個</span>`,
+      `<span title="暴紅倍率 ≥ 5 倍">異常加速 <strong>${surging}</strong> 個</span>`,
+      `<span title="星數暴增但幾乎沒有程式活動">疑似推爆 <strong>${hyped}</strong> 個</span>`,
+    ];
+    if (state.data.history_days) parts.push(`<span>已累積 <strong>${state.data.history_days}</strong> 天歷史</span>`);
+    if (!state.data.enriched) parts.push('<span title="fetcher 未設定 GITHUB_TOKEN">⚠ 降級模式（無倍率資料）</span>');
+    $('#stats').innerHTML = parts.join('');
     $('#stats').hidden = false;
   }
 
   function buildTabs() {
-    const tabs = Object.entries(state.data.periods).map(([key, p]) =>
+    $('#tabs').innerHTML = Object.entries(state.data.periods).map(([key, p]) =>
       `<button class="tab${key === state.period ? ' active' : ''}" role="tab" data-period="${esc(key)}"
         aria-selected="${key === state.period}">${esc(p.label || key)}</button>`).join('');
-    $('#tabs').innerHTML = tabs;
   }
 
-  function buildLanguageSelect() {
-    const counts = new Map();
-    for (const r of currentRepos()) {
-      const lang = r.language || '未標示';
-      counts.set(lang, (counts.get(lang) || 0) + 1);
-    }
+  function buildSelect(el, counts, allLabel, current) {
     const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    const prev = state.language;
-    $('#language').innerHTML =
-      `<option value="__all__">全部語言（${currentRepos().length}）</option>` +
-      sorted.map(([lang, n]) => `<option value="${esc(lang)}">${esc(lang)}（${n}）</option>`).join('');
-    // 切換期間後若原語言仍存在則保留選擇，否則重設
-    state.language = counts.has(prev) ? prev : '__all__';
-    $('#language').value = state.language;
+    el.innerHTML = `<option value="${ALL}">${esc(allLabel)}</option>` +
+      sorted.map(([k, n]) => `<option value="${esc(k)}">${esc(k)}（${n}）</option>`).join('');
+    const keep = counts.has(current) ? current : ALL;
+    el.value = keep;
+    return keep;
+  }
+
+  function buildFilters() {
+    const repos = currentRepos();
+    const langs = new Map();
+    const topics = new Map();
+    for (const r of repos) {
+      const lang = r.language || '未標示';
+      langs.set(lang, (langs.get(lang) || 0) + 1);
+      for (const t of r.topics || []) topics.set(t, (topics.get(t) || 0) + 1);
+    }
+    state.language = buildSelect($('#language'), langs, `全部語言（${repos.length}）`, state.language);
+    // 主題只留出現 2 次以上的，避免下拉選單被一次性標籤灌爆
+    const common = new Map([...topics.entries()].filter(([, n]) => n >= 2));
+    $('#topic').hidden = common.size === 0;
+    state.topic = buildSelect($('#topic'), common, '全部主題', state.topic);
   }
 
   function buildSortSelect() {
@@ -372,13 +514,40 @@
     $('#sort').value = state.sort;
   }
 
+  function syncControls() {
+    $('#search').value = state.query;
+    $('#sort').value = state.sort;
+    $('#hideHype').checked = state.hideHype;
+    $('#hypeToggle').classList.toggle('on', state.hideHype);
+  }
+
   function showFreshness() {
     const iso = state.data.generated_at;
     const rel = relTime(iso);
     if (!rel) return;
-    const local = new Date(iso).toLocaleString('zh-TW', { hour12: false });
+    const ts = Date.parse(iso);
+    const ageHours = (Date.now() - ts) / 3.6e6;
+    const local = new Date(ts).toLocaleString('zh-TW', { hour12: false });
     $('#freshness-text').textContent = `資料更新於 ${rel}（${local}）`;
     $('#freshness').hidden = false;
+
+    if (ageHours > 48) {
+      $('#freshness').classList.add('stale');
+      $('#staleBanner').innerHTML =
+        `<strong>資料已超過 48 小時未更新</strong>（最後更新於 ${esc(rel)}）。` +
+        '排程可能失敗了——請檢查 GitHub Actions 執行紀錄，或確認容器的背景更新是否正常。';
+      $('#staleBanner').hidden = false;
+    }
+  }
+
+  function showMethodology() {
+    const d = state.data;
+    const fresh = d.fresh_repo_days ?? 14;
+    const prior = d.surge_prior ?? 5;
+    $('#methodology').textContent =
+      `暴紅倍率 = 本期新增星數 ÷（總星數 ÷ 專案存在天數 × 期間天數 ＋ ${prior}）；` +
+      `分母的 +${prior} 是平滑常數，避免冷門小專案因基準線趨近於零而產生假倍率。` +
+      `建立未滿 ${fresh} 天的專案不計算倍率。靜態快取架構，頁面本身不消耗任何 API 配額。`;
   }
 
   function showError(err) {
@@ -399,15 +568,55 @@
       if (!btn || btn.dataset.period === state.period) return;
       state.period = btn.dataset.period;
       buildTabs();
-      buildLanguageSelect();
+      buildFilters();
+      syncUrl(true);
       render();
     });
+
     $('#search').addEventListener('input', debounce((e) => {
       state.query = e.target.value;
+      syncUrl(false);   // 打字用 replace，避免每個字都塞進瀏覽歷史
       render();
     }, 120));
-    $('#language').addEventListener('change', (e) => { state.language = e.target.value; render(); });
-    $('#sort').addEventListener('change', (e) => { state.sort = e.target.value; render(); });
+
+    $('#language').addEventListener('change', (e) => { state.language = e.target.value; syncUrl(true); render(); });
+    $('#topic').addEventListener('change',    (e) => { state.topic    = e.target.value; syncUrl(true); render(); });
+    $('#sort').addEventListener('change',     (e) => { state.sort     = e.target.value; syncUrl(true); render(); });
+
+    $('#hideHype').addEventListener('change', (e) => {
+      state.hideHype = e.target.checked;
+      $('#hypeToggle').classList.toggle('on', state.hideHype);
+      syncUrl(true);
+      render();
+    });
+
+    // 點卡片上的主題標籤即可套用該主題過濾
+    $('#grid').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-topic]');
+      if (!chip) return;
+      state.topic = chip.dataset.topic;
+      buildFilters();
+      $('#topic').value = state.topic;
+      syncUrl(true);
+      render();
+    });
+
+    $('#resetFilters').addEventListener('click', () => {
+      state.query = ''; state.language = ALL; state.topic = ALL; state.hideHype = false;
+      buildFilters();
+      syncControls();
+      syncUrl(true);
+      render();
+    });
+
+    window.addEventListener('popstate', () => {
+      readUrl();
+      buildTabs();
+      buildFilters();
+      syncControls();
+      render();
+    });
+
     document.addEventListener('keydown', (e) => {
       if (e.key === '/' && document.activeElement !== $('#search')) {
         e.preventDefault();
@@ -427,19 +636,27 @@
       showError(err);
       return;
     }
-    const periods = Object.keys(state.data.periods);
-    if (!periods.length) { showError(new Error('資料檔中沒有任何期間')); return; }
-    state.period = periods[0];
+    if (!Object.keys(state.data.periods).length) { showError(new Error('資料檔中沒有任何期間')); return; }
 
+    readUrl();
     buildTabs();
     buildSortSelect();
-    buildLanguageSelect();
+    buildFilters();
+    syncControls();
     bindEvents();
     showFreshness();
+    showMethodology();
     render();
   }
 
   init();
+
+  // PWA：手機可加到主畫面、離線可看上次的榜單
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(() => { /* 註冊失敗不影響使用 */ });
+    });
+  }
 })();
 </script>
 </body>

@@ -3,9 +3,12 @@
 #
 # 用法：
 #   1.（建議）cp .env.example .env 並填入 GITHUB_TOKEN
-#      未提供 token 也能跑：自動降級為僅 OSSInsight 資料（無總星數等即時欄位）
+#      未提供 token 也能跑，但會降級：沒有總星數，也算不出暴紅倍率
 #   2. docker compose up -d --build
 #   3. 開啟 http://localhost:8080
+#
+# 歷史快照存在具名磁碟區 trending-history，容器重建不會遺失；
+# 連續跑幾天之後，卡片上就會出現走勢圖與「連續 N 天」徽章。
 # ---------------------------------------------------------------------------
 services:
   trending-tracker:
@@ -23,6 +26,19 @@ services:
       TRENDING_LANGUAGE: "${TRENDING_LANGUAGE:-All}"
       # 每個期間保留的專案數（1–100）
       TOP_N: "${TOP_N:-50}"
+      # 走勢圖與連續上榜的回看天數
+      HISTORY_WINDOW: "${HISTORY_WINDOW:-14}"
+      # 建立未滿幾天的專案不計算暴紅倍率（基準線無意義）
+      FRESH_REPO_DAYS: "${FRESH_REPO_DAYS:-14}"
       # 常駐容器的背景更新頻率（小時）；0 = 僅啟動時抓一次
       REFRESH_INTERVAL_HOURS: "${REFRESH_INTERVAL_HOURS:-24}"
+      # 填了才會產生 feed.xml（RSS 內的連結需要絕對網址）
+      SITE_URL: "${SITE_URL:-}"
+      # 選填：本機也想收推播就填 Discord webhook
+      DISCORD_WEBHOOK: "${DISCORD_WEBHOOK:-}"
+    volumes:
+      - trending-history:/data
     restart: unless-stopped
+
+volumes:
+  trending-history:

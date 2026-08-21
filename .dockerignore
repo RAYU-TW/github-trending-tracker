@@ -10,4 +10,7 @@ __pycache__
 *.py[cod]
 README.md
 trending_data.json
+feed.xml
 _site
+history
+deploy.ps1
